@@ -23,6 +23,7 @@ import { resourcePath, resourceShareUrl } from '../utils/format';
 import { handlePreviewResource } from '../utils/previewHandler';
 import { GooeyLoader } from '../components/ui/loader-10';
 import DashboardBackground from '../components/design/DashboardBackground';
+import ResourceFilePicker from '../components/ResourceFilePicker';
 
 /**
  * ProfessorDashboard
@@ -152,7 +153,7 @@ function AnalyticsOverview({ analytics, loading }) {
     <div className="w-full">
       <h2 className="h4 mb-6">Upload Analytics</h2>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 mb-12">
-        {cards.map((c, idx) => (
+        {cards.map(c => (
           <div key={c.label} className="group relative rounded-2xl border border-n-6 bg-n-7/50 backdrop-blur p-6 text-center hover:-translate-y-1 transition-all duration-300 hover:shadow-2xl hover:border-blue-500/50 overflow-hidden">
             <div className="absolute inset-0 bg-gradient-to-br from-blue-500/0 to-blue-500/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <p className="text-4xl font-black bg-clip-text text-transparent bg-gradient-to-r from-blue-600 via-blue-500 to-purple-500 drop-shadow-md mb-2">{c.value}</p>
@@ -180,12 +181,13 @@ function AnalyticsOverview({ analytics, loading }) {
 
 // ── Upload Form ─────────────────────────────────────────────────────────────
 function UploadForm({ subjects, user, onUploaded }) {
-  const { upload, uploading, progress, error } = useUpload();
+  const { upload, uploading, progress } = useUpload();
   const [form, setForm] = useState({
     subject_id: '', resource_type: 'notes', title: '', description: '',
     year: '', pyq_type: '', youtube_url: '', external_link: '',
   });
-  const [file, setFile] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [customError, setCustomError] = useState('');
 
@@ -200,6 +202,7 @@ function UploadForm({ subjects, user, onUploaded }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setSuccess(false);
     setUploadedResource(null);
     setCustomError('');
@@ -208,43 +211,42 @@ function UploadForm({ subjects, user, onUploaded }) {
       setCustomError('Year must be 2020 or later.');
       return;
     }
+    setSubmitting(true);
     try {
-      let created = null;
-      if (form.resource_type === 'lecture' && form.youtube_url) {
-        // YouTube lecture — no file upload needed
+      const resourceMeta = {
+        subject_id: form.subject_id,
+        resource_type: form.resource_type,
+        title: form.title,
+        description: form.description || undefined,
+        year: Number(form.year) || undefined,
+        pyq_type: form.resource_type === 'pyq' ? form.pyq_type || undefined : undefined,
+      };
+      let created;
+      if (form.resource_type === 'lecture') {
         const res = await resourceService.create({
-          ...form,
-          year: Number(form.year) || undefined,
+          ...resourceMeta,
           youtube_url: form.youtube_url,
         });
         created = res?.resource;
-      } else if (uploadMethod === 'link' && form.external_link) {
-        // Drive / External Link — no file upload needed
-        const payload = {
-          subject_id: form.subject_id,
-          resource_type: form.resource_type,
-          title: form.title,
-          description: form.description || undefined,
-          year: Number(form.year) || undefined,
-          pyq_type: form.pyq_type || undefined,
+      } else if (uploadMethod === 'link') {
+        const res = await resourceService.create({
+          ...resourceMeta,
           external_link: form.external_link,
-        };
-        if (!payload.description) delete payload.description;
-        if (!payload.year) delete payload.year;
-        if (!payload.pyq_type) delete payload.pyq_type;
-        const res = await resourceService.create(payload);
+        });
         created = res?.resource;
-      } else if (file) {
-        created = await upload(file, { ...form, year: Number(form.year) || undefined });
+      } else {
+        created = await upload(files, resourceMeta);
       }
       setUploadedResource(created);
       setSuccess(true);
       onUploaded?.();
       setForm({ subject_id: '', resource_type: 'notes', title: '', description: '', year: '', pyq_type: '', youtube_url: '', external_link: '' });
-      setFile(null);
+      setFiles([]);
       setUploadMethod('file');
-    } catch {
-      setSuccess(false);
+    } catch (err) {
+      setCustomError(err.message || 'Failed to publish resource');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -259,7 +261,7 @@ function UploadForm({ subjects, user, onUploaded }) {
         <p className="text-n-4 mt-2">Share knowledge with your students</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+      <fieldset disabled={submitting} className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* Left Column: Details */}
         <div className="space-y-5">
           <div>
@@ -355,14 +357,10 @@ function UploadForm({ subjects, user, onUploaded }) {
               </div>
 
               {uploadMethod === 'file' ? (
-                <div className="relative flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-blue-500/40 rounded-xl bg-blue-500/5 hover:bg-blue-500/10 transition-colors cursor-pointer group overflow-hidden">
-                  <input type="file" accept=".pdf" onChange={e => setFile(e.target.files[0])} required={uploadMethod === 'file'}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-                  <div className="text-center p-4">
-                    <p className="text-sm font-medium text-blue-500 group-hover:scale-105 transition-transform">{file ? file.name : "Click or drag to upload PDF"}</p>
-                    {!file && <p className="text-xs text-n-4 mt-1">Maximum file size: 10MB</p>}
-                  </div>
-                </div>
+                <ResourceFilePicker files={files} disabled={submitting} onChange={selection => {
+                  setFiles(selection);
+                  setCustomError('');
+                }} />
               ) : (
                 <input name="external_link" value={form.external_link} onChange={onChange}
                   placeholder="Google Drive / external URL" required={uploadMethod === 'link'}
@@ -371,16 +369,16 @@ function UploadForm({ subjects, user, onUploaded }) {
             </div>
           )}
         </div>
-      </div>
+      </fieldset>
 
       <div className="pt-4 border-t border-n-6">
-        {uploading && (
+        {uploading && progress > 0 && (
           <div className="mb-4 bg-n-8 rounded-full h-3 overflow-hidden border border-n-6">
             <div className="bg-gradient-to-r from-blue-600 via-blue-500 to-purple-500 h-full transition-all duration-300 ease-out" style={{ width: `${progress}%` }} />
           </div>
         )}
 
-        {(error || customError) && <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">{customError || error}</div>}
+        {customError && <div role="alert" className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">{customError}</div>}
         
         {success && (
           <div className="mb-6 p-5 rounded-2xl bg-blue-500/10 border border-blue-500/30 text-n-1 space-y-4">
@@ -445,9 +443,9 @@ function UploadForm({ subjects, user, onUploaded }) {
           </div>
         )}
 
-        <button type="submit" disabled={uploading}
+        <button type="submit" disabled={submitting}
           className="w-full py-3.5 rounded-xl bg-blue-500 text-white font-bold text-sm hover:opacity-90 hover:-translate-y-0.5 hover:shadow-[0_0_20px_rgba(59,130,246,0.4)] transition-all duration-300 disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none">
-          {uploading ? `Uploading... ${progress}%` : 'Publish Another Resource'}
+          {submitting ? (uploading && progress > 0 ? `Uploading… ${progress}%` : 'Preparing upload…') : 'Publish Resource'}
         </button>
       </div>
     </form>

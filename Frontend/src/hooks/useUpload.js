@@ -1,9 +1,10 @@
 import { useState, useCallback } from 'react';
 import { resourceService } from '../services/resource.service';
+import { prepareResourcePdf } from '../utils/resourcePdf';
 
 /**
  * useUpload
- * Manages the two-step S3 upload flow:
+ * Prepares the PDF and manages the S3 upload flow:
  *  1. Presign         → get uploadUrl + key from backend
  *  2. Upload to S3    → PUT the file directly to Tigris
  *  3. Create resource → POST to /resources with aws_s3_key
@@ -11,14 +12,13 @@ import { resourceService } from '../services/resource.service';
 export function useUpload() {
   const [progress, setProgress] = useState(0);  // 0-100
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState(null);
-
-  const upload = useCallback(async (file, resourceMeta) => {
+  const upload = useCallback(async (files, resourceMeta) => {
     setUploading(true);
-    setError(null);
     setProgress(0);
 
     try {
+      const file = await prepareResourcePdf(files);
+
       // Step 1 — Presign
       const { uploadUrl, key } = await resourceService.presign(file);
       setProgress(25);
@@ -34,13 +34,10 @@ export function useUpload() {
       });
       setProgress(100);
       return resource;
-    } catch (err) {
-      setError(err.message);
-      throw err;
     } finally {
       setUploading(false);
     }
   }, []);
 
-  return { upload, uploading, progress, error };
+  return { upload, uploading, progress };
 }

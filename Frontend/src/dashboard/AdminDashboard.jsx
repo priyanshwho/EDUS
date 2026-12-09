@@ -27,6 +27,7 @@ import { useUpload } from '../hooks/useUpload';
 import { useAuth } from '../context/AuthContext';
 import { GooeyLoader } from '../components/ui/loader-10';
 import DashboardBackground from '../components/design/DashboardBackground';
+import ResourceFilePicker from '../components/ResourceFilePicker';
 import PlatformAnalytics from './PlatformAnalytics';
 
 /**
@@ -118,7 +119,7 @@ function ResourceManagement() {
     updateResource,
     removeResourceById,
   } = useAdminDashboardStore();
-  const { upload, uploading, progress, error: uploadError } = useUpload();
+  const { upload, uploading, progress } = useUpload();
   const [scope,         setScope]         = useState('global'); // 'own' | 'global'
   const [filters,       setFilters]       = useState({ q: '', resource_type: '' });
   const [editId,        setEditId]        = useState(null);
@@ -127,7 +128,7 @@ function ResourceManagement() {
 
   const [formOpen,      setFormOpen]      = useState(false);
   const [uploadMethod,  setUploadMethod]  = useState('file'); // 'file' | 'link' | 'youtube'
-  const [file,          setFile]          = useState(null);
+  const [files,         setFiles]         = useState([]);
   const [createForm,    setCreateForm]    = useState({
     subject_id: '',
     resource_type: 'notes',
@@ -201,6 +202,7 @@ function ResourceManagement() {
   /* ── unified add resource ── */
   const handleCreateResource = async (e) => {
     e.preventDefault();
+    if (createLoading) return;
     setCreateError(null);
     setCreateLoading(true);
 
@@ -230,9 +232,7 @@ function ResourceManagement() {
         });
         created = res?.resource;
       } else {
-        // file upload via S3
-        if (!file) throw new Error('Please select a PDF file to upload');
-        created = await upload(file, basePayload);
+        created = await upload(files, basePayload);
       }
 
       if (created) {
@@ -248,7 +248,7 @@ function ResourceManagement() {
         external_link: '',
         youtube_url: '',
       });
-      setFile(null);
+      setFiles([]);
       setFormOpen(false);
     } catch (err) {
       setCreateError(err.response?.data?.error || err.message || 'Failed to create resource');
@@ -282,7 +282,8 @@ function ResourceManagement() {
         <h2 className="h5">Resource Management ({resources.length})</h2>
         <button
           onClick={() => setFormOpen(o => !o)}
-          className="px-4 py-1.5 text-xs rounded-lg bg-blue-500 text-white font-semibold hover:bg-blue-600 transition shadow-lg shadow-blue-500/20"
+          disabled={createLoading}
+          className="px-4 py-1.5 text-xs rounded-lg bg-blue-500 text-white font-semibold hover:bg-blue-600 transition shadow-lg shadow-blue-500/20 disabled:opacity-50"
         >
           {formOpen ? 'Close' : '+ Add Resource'}
         </button>
@@ -294,7 +295,7 @@ function ResourceManagement() {
           <h3 className="font-semibold mb-4 text-sm text-n-1">Add Resource</h3>
 
           {/* Source Selector Tabs */}
-          <div className="mb-4">
+          <fieldset disabled={createLoading} className="min-w-0 mb-4">
             <label className="block text-xs font-semibold text-n-3 mb-2 uppercase tracking-wide">Upload Source</label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full max-w-lg">
               <button
@@ -311,7 +312,7 @@ function ResourceManagement() {
                     : 'bg-n-6 text-n-3 hover:text-n-1'
                 }`}
               >
-                <FileUp className="w-3.5 h-3.5" /> File Upload (S3)
+                <FileUp className="w-3.5 h-3.5" /> File Upload
               </button>
               <button
                 type="button"
@@ -344,9 +345,9 @@ function ResourceManagement() {
                 <Video className="w-3.5 h-3.5" /> YouTube Lecture
               </button>
             </div>
-          </div>
+          </fieldset>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <fieldset disabled={createLoading} className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="relative">
               <select
                 required
@@ -403,22 +404,10 @@ function ResourceManagement() {
             {/* Conditional Source Inputs */}
             {uploadMethod === 'file' && (
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-n-3 mb-1">Upload PDF File (Max 10MB)</label>
-                <div className="relative flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-blue-500/40 rounded-xl bg-blue-500/5 hover:bg-blue-500/10 transition-colors cursor-pointer group overflow-hidden">
-                  <input
-                    type="file"
-                    accept=".pdf"
-                    onChange={e => setFile(e.target.files[0])}
-                    required={uploadMethod === 'file'}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                  />
-                  <div className="text-center p-2">
-                    <p className="text-sm font-medium text-blue-500 group-hover:scale-105 transition-transform">
-                      {file ? file.name : "Click or drag to upload PDF"}
-                    </p>
-                    {!file && <p className="text-xs text-n-4 mt-0.5">Maximum file size: 10MB</p>}
-                  </div>
-                </div>
+                <ResourceFilePicker files={files} disabled={createLoading} onChange={selection => {
+                  setFiles(selection);
+                  setCreateError(null);
+                }} />
               </div>
             )}
 
@@ -463,9 +452,9 @@ function ResourceManagement() {
                 <ChevronDown className="w-4 h-4 text-n-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             )}
-          </div>
+          </fieldset>
 
-          {uploading && (
+          {uploading && progress > 0 && (
             <div className="mt-4 bg-n-8 rounded-full h-2 overflow-hidden border border-n-6">
               <div
                 className="bg-gradient-to-r from-blue-600 via-blue-500 to-purple-500 h-full transition-all duration-300 ease-out"
@@ -474,18 +463,18 @@ function ResourceManagement() {
             </div>
           )}
 
-          {(uploadError || createError) && (
-            <div className="mt-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-              {uploadError || createError}
+          {createError && (
+            <div role="alert" className="mt-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+              {createError}
             </div>
           )}
 
           <button
             type="submit"
-            disabled={createLoading || uploading}
+            disabled={createLoading}
             className="mt-4 w-full py-2 rounded-xl bg-blue-500 text-white font-semibold text-sm hover:bg-blue-600 transition disabled:opacity-50 shadow-lg shadow-blue-500/20"
           >
-            {createLoading || uploading ? (uploading ? `Uploading ${progress}%…` : 'Adding…') : 'Add Resource'}
+            {createLoading ? (uploading && progress > 0 ? `Uploading… ${progress}%` : 'Preparing upload…') : 'Add Resource'}
           </button>
         </form>
       )}
