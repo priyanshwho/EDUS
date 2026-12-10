@@ -28,7 +28,7 @@ const GithubIcon = () => (
 );
 
 /* ─── InputField ───────────────────────────────────────────────── */
-function InputField({ id, label, type = 'text', value, onChange, placeholder, autoComplete, required }) {
+function InputField({ id, label, type = 'text', value, onChange, autoComplete, required }) {
   const [focused, setFocused] = useState(false);
   const filled = value && value.length > 0;
 
@@ -242,6 +242,12 @@ export default function LoginPage() {
             </p>
           </div>
 
+          {location.state?.passwordReset && (
+            <p role="status" className="mb-5 rounded-lg border border-green-500/25 bg-green-500/10 px-3.5 py-2.5 text-sm text-green-300">
+              Password updated. Sign in with your new password.
+            </p>
+          )}
+
           {/* Error banner */}
           {error && (
             <div
@@ -311,16 +317,17 @@ export default function LoginPage() {
             </div>
 
             {/* Forgot password */}
-            {/* <div style={{ textAlign: 'right', marginBottom: '24px' }}>
+            <div style={{ textAlign: 'right', marginBottom: '24px' }}>
               <Link
                 to="/auth/forgot-password"
+                state={{ email: form.email, from: returnTo }}
                 style={{ color: '#AC6AFF', fontSize: '13px', textDecoration: 'none', fontWeight: 500 }}
                 onMouseEnter={e => e.target.style.textDecoration = 'underline'}
                 onMouseLeave={e => e.target.style.textDecoration = 'none'}
               >
                 Forgot password?
               </Link>
-            </div> */}
+            </div>
 
             {/* Submit button */}
             <button

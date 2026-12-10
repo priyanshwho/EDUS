@@ -31,6 +31,7 @@ const Makers = lazy(() => import("./components/Makers"));
 
 const LoginPage = lazy(() => import("./Pages/Login"));
 const SignupPage = lazy(() => import("./Pages/Signup"));
+const PasswordRecovery = lazy(() => import("./Pages/PasswordRecovery"));
 const ProfessorPinPage = lazy(() => import("./Pages/ProfessorPin"));
 const AuthCallbackPage = lazy(() => import("./Pages/AuthCallback"));
 const StudentDashboard = lazy(() => import("./dashboard/StudentDashboard"));
@@ -70,6 +71,8 @@ const AnimatedRoutes = () => {
         {/* ── Auth routes ── */}
         <Route path="/login" element={<PageTransition><LoginPage /></PageTransition>} />
         <Route path="/signup" element={<PageTransition><SignupPage /></PageTransition>} />
+        <Route path="/auth/forgot-password" element={<PageTransition><PasswordRecovery /></PageTransition>} />
+        <Route path="/auth/reset-password" element={<PageTransition><PasswordRecovery reset /></PageTransition>} />
         <Route path="/auth/pin" element={<PageTransition><ProfessorPinPage /></PageTransition>} />
         <Route path="/auth/callback" element={<PageTransition><AuthCallbackPage /></PageTransition>} />
 
