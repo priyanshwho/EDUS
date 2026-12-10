@@ -7,13 +7,19 @@ const users = pgTable('users', {
   name: text('name'),
   email: text('email').notNull().unique(),
   passwordHash: text('password_hash'),
+  passwordResetTokenHash: text('password_reset_token_hash'),
+  passwordResetExpiresAt: timestamp('password_reset_expires_at', { withTimezone: true }),
+  passwordVersion: integer('password_version').notNull().default(0),
   role: text('role').notNull().default('student'),
   oauthProvider: text('oauth_provider'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
   academicBranch: text('academic_branch'),
   enrollmentYear: integer('enrollment_year'),
-});
+}, (table) => ({
+  passwordResetTokenUnique: uniqueIndex('idx_users_password_reset_token')
+    .on(table.passwordResetTokenHash).where(sql`${table.passwordResetTokenHash} is not null`),
+}));
 
 const subjects = pgTable('subjects', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),

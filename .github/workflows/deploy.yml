@@ -84,6 +84,7 @@ jobs:
             cd backend
             # The installed service runs npm run dev and needs nodemon.
             npm ci --include=dev
+            npm run migrate:password-reset
 
             # Provisioning dependencies/secrets is separate; once enabled, deploy
             # schema and both Python processes together with the API.

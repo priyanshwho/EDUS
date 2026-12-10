@@ -9,6 +9,7 @@
     "dev": "nodemon src/index.js",
     "test": "node --test test/*.test.js",
     "migrate:study": "node scripts/migrate-study.js",
+    "migrate:password-reset": "node scripts/migrate-password-reset.js",
     "validate": "node ../.github/scripts/validate-env.js",
     "check:roles": "node ../.github/scripts/check-roles.js",
     "check:slug": "node ../.github/scripts/check-slug-format.js",
