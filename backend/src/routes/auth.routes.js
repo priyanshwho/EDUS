@@ -6,13 +6,25 @@ const { invalidateAllCache } = require('../middleware/cache.middleware');
 const {
   signup, login, verifyPin, upgradeToProfessor, refresh, logout, me, superadminSwitchRole, clerkSync,
 } = require('../controllers/auth.controller');
-const { signupValidator, loginValidator, pinValidator } = require('../validators/auth.validator');
+const { signupValidator, loginValidator, pinValidator, forgotPasswordValidator, resetPasswordValidator } = require('../validators/auth.validator');
+const { createPasswordResetHandlers } = require('../controllers/password-reset.controller');
+const { sql } = require('../db/client');
+const mail = require('../services/password-reset-mail');
 const { signAccessToken, signRefreshToken, buildPayload } = require('../auth/jwt.utils');
-const { loginLimiter, signupLimiter, oauthLimiter } = require('../middleware/rateLimiter');
+const { loginLimiter, signupLimiter, oauthLimiter, forgotPasswordLimiter, resetPasswordLimiter } = require('../middleware/rateLimiter');
+
+const { requestPasswordReset, resetPassword } = createPasswordResetHandlers({
+  sql,
+  mail,
+  clientUrl: process.env.CLIENT_URL,
+  production: process.env.NODE_ENV === 'production',
+});
 
 // ── Traditional auth ───────────────────────────────────────────────────────
 router.post('/signup',     signupLimiter, signupValidator, invalidateAllCache(), signup);
 router.post('/login',      loginLimiter, loginValidator,  login);
+router.post('/forgot-password', forgotPasswordLimiter, forgotPasswordValidator, requestPasswordReset);
+router.post('/reset-password', resetPasswordLimiter, resetPasswordValidator, resetPassword);
 router.post('/verify-pin', pinValidator,    verifyPin);
 router.post('/upgrade-professor', authenticate, pinValidator, invalidateAllCache(), upgradeToProfessor);
 router.post('/superadmin/switch-role', authenticate, invalidateAllCache(), superadminSwitchRole);
@@ -45,8 +57,6 @@ router.get('/github/callback',
   oauthCallback
 );
 
-const { sql } = require('../db/client');
-
 // ── Shared OAuth success handler ───────────────────────────────────────────
 function oauthCallback(req, res) {
   const user         = req.user;
@@ -54,8 +64,8 @@ function oauthCallback(req, res) {
     sql`update users set last_active_at = now() where id = ${user.id}`.catch(() => {});
   }
   const payload      = buildPayload(user);
-  const accessToken  = signAccessToken(payload);
-  const refreshToken = signRefreshToken(payload);
+  const accessToken  = signAccessToken(payload, user.password_version);
+  const refreshToken = signRefreshToken(payload, user.password_version);
 
   const clientUrl = process.env.CLIENT_URL || '';
   const isSecure = process.env.NODE_ENV === 'production' || clientUrl.startsWith('https://');

@@ -6,6 +6,7 @@ const {
   signRefreshToken,
   verifyAccessToken,
   verifyRefreshToken,
+  hasCurrentPasswordVersion,
   buildPayload,
 } = require('../auth/jwt.utils');
 
@@ -70,8 +71,8 @@ async function signup(req, res, next) {
     if (!user) return res.status(500).json({ error: 'Failed to create user' });
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.status(201).json({ accessToken, user: payload });
@@ -94,10 +95,12 @@ async function upgradeToProfessor(req, res, next) {
 
     const currentUser = await getUserById(req.user.id);
     if (!currentUser) return res.status(404).json({ error: 'User not found' });
+    if (!hasCurrentPasswordVersion(currentUser, req.user))
+      return res.status(401).json({ error: 'Session expired. Sign in again.' });
 
     if (currentUser.role === 'admin') {
       const payload = buildPayload(currentUser);
-      const accessToken = signAccessToken(payload);
+      const accessToken = signAccessToken(payload, currentUser.password_version);
       return res.json({ accessToken, user: payload, message: 'Admin role unchanged' });
     }
 
@@ -106,16 +109,16 @@ async function upgradeToProfessor(req, res, next) {
       const rows = await sql`
         update users
         set role = 'professor'
-        where id = ${currentUser.id}
+        where id = ${currentUser.id} and password_version = ${currentUser.password_version}
         returning *
       `;
       user = rows[0] || null;
-      if (!user) return res.status(500).json({ error: 'Failed to upgrade role' });
+      if (!user) return res.status(401).json({ error: 'Session expired. Sign in again.' });
     }
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload, message: 'Role upgraded to professor' });
@@ -158,13 +161,13 @@ async function login(req, res, next) {
     // Professors must complete PIN step before full token is issued
     if (user.role === 'professor') {
       // Issue a temporary "pin-pending" token
-      const pinToken = signAccessToken({ id: user.id, pin_pending: true });
+      const pinToken = signAccessToken({ id: user.id, pin_pending: true }, user.password_version);
       return res.json({ pin_required: true, pin_token: pinToken });
     }
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload });
@@ -199,12 +202,14 @@ async function verifyPin(req, res, next) {
 
     const user = await getUserById(decoded.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!hasCurrentPasswordVersion(user, decoded))
+      return res.status(401).json({ error: 'Invalid or expired PIN token' });
 
     await sql`update users set last_active_at = now() where id = ${user.id}`.catch(() => {});
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload });
@@ -228,11 +233,13 @@ async function refresh(req, res, next) {
 
     const user = await getUserById(decoded.id);
     if (!user) return res.status(401).json({ error: 'User not found' });
+    if (!hasCurrentPasswordVersion(user, decoded))
+      return res.status(401).json({ error: 'Invalid refresh token' });
 
     await sql`update users set last_active_at = now() where id = ${user.id}`.catch(() => {});
 
     const payload     = buildPayload(user);
-    const accessToken = signAccessToken(payload);
+    const accessToken = signAccessToken(payload, user.password_version);
     return res.json({ accessToken, user: payload });
   } catch (err) {
     next(err);
@@ -275,19 +282,21 @@ async function superadminSwitchRole(req, res, next) {
     if (!currentUser || currentUser.email !== ADMIN_EMAIL) {
       return res.status(403).json({ error: 'Only the super admin can use this route' });
     }
+    if (!hasCurrentPasswordVersion(currentUser, req.user))
+      return res.status(401).json({ error: 'Session expired. Sign in again.' });
 
     const rows = await sql`
       update users
       set role = ${role}
-      where id = ${currentUser.id}
+      where id = ${currentUser.id} and password_version = ${currentUser.password_version}
       returning *
     `;
     const user = rows[0] || null;
-    if (!user) return res.status(500).json({ error: 'Failed to switch role' });
+    if (!user) return res.status(401).json({ error: 'Session expired. Sign in again.' });
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload, message: `Role switched to ${role}` });
@@ -374,8 +383,8 @@ async function clerkSync(req, res, next) {
     await sql`update users set last_active_at = now() where id = ${user.id}`.catch(() => {});
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload });

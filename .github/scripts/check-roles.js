@@ -19,6 +19,8 @@ const PUBLIC_MUTATIONS = {
   'auth.routes.js': new Set([
     'post:/signup',
     'post:/login',
+    'post:/forgot-password',
+    'post:/reset-password',
     'post:/verify-pin',
     'post:/refresh',
     'post:/logout',

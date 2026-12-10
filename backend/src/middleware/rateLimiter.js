@@ -56,8 +56,22 @@ const oauthLimiter = createLimiter({
   message: "Too many OAuth requests. Try again in a minute.",
 });
 
+const forgotPasswordLimiter = createLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many reset requests. Try again in 15 minutes.',
+});
+
+const resetPasswordLimiter = createLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many password reset attempts. Try again in 15 minutes.',
+});
+
 module.exports = {
   loginLimiter,
   signupLimiter,
   oauthLimiter,
+  forgotPasswordLimiter,
+  resetPasswordLimiter,
 };
