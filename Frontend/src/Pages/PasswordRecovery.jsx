@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { authService } from '../services/auth.service';
@@ -5,6 +6,41 @@ import { ParticleHero } from '../components/ui/particle-hero';
 
 const fieldClass = 'w-full rounded-xl border border-n-6 bg-n-8 px-3.5 py-3 text-sm text-n-1 focus:border-color-1 focus:outline-none focus:ring-1 focus:ring-color-1 disabled:opacity-60';
 const linkClass = 'text-sm font-medium text-color-1 hover:underline';
+
+function ResetPasswordField({ id, label, visibilityLabel = label.toLowerCase(), value, onChange, disabled, hintId }) {
+  const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOff : Eye;
+
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-n-2">{label}</label>
+      <div className="relative mt-1.5">
+        <input
+          id={id}
+          className={`${fieldClass} pr-12`}
+          type={visible ? 'text' : 'password'}
+          autoComplete="new-password"
+          aria-describedby={hintId}
+          minLength={8}
+          value={value}
+          onChange={event => onChange(event.target.value)}
+          disabled={disabled}
+          required
+        />
+        <button
+          type="button"
+          aria-label={`${visible ? 'Hide' : 'Show'} ${visibilityLabel}`}
+          aria-controls={id}
+          className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-lg text-n-3 hover:text-n-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-color-1 disabled:opacity-60"
+          onClick={() => setVisible(current => !current)}
+          disabled={disabled}
+        >
+          <Icon size={18} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function PasswordRecovery({ reset = false }) {
   const location = useLocation();
@@ -76,33 +112,23 @@ export default function PasswordRecovery({ reset = false }) {
             <form onSubmit={handleSubmit} className="space-y-4">
               {reset ? (
                 <>
-                  <label className="block text-sm font-medium text-n-2">
-                    New password
-                    <input
-                      className={`${fieldClass} mt-1.5`}
-                      type="password"
-                      autoComplete="new-password"
-                      aria-describedby="password-recovery-hint"
-                      minLength={8}
-                      value={password}
-                      onChange={event => setPassword(event.target.value)}
-                      disabled={pending}
-                      required
-                    />
-                  </label>
+                  <ResetPasswordField
+                    id="reset-password"
+                    label="New password"
+                    value={password}
+                    onChange={setPassword}
+                    disabled={pending}
+                    hintId="password-recovery-hint"
+                  />
                   <p id="password-recovery-hint" className="text-xs text-n-3">Use at least 8 characters, including an uppercase letter and a number.</p>
-                  <label className="block text-sm font-medium text-n-2">
-                    Confirm new password
-                    <input
-                      className={`${fieldClass} mt-1.5`}
-                      type="password"
-                      autoComplete="new-password"
-                      value={confirmation}
-                      onChange={event => setConfirmation(event.target.value)}
-                      disabled={pending}
-                      required
-                    />
-                  </label>
+                  <ResetPasswordField
+                    id="reset-password-confirmation"
+                    label="Confirm new password"
+                    visibilityLabel="password confirmation"
+                    value={confirmation}
+                    onChange={setConfirmation}
+                    disabled={pending}
+                  />
                 </>
               ) : (
                 <label className="block text-sm font-medium text-n-2">
