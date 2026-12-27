@@ -82,6 +82,10 @@ async function getPlatformAnalytics() {
   ]);
 
   const now = new Date();
+  // Clamp month-end dates, e.g. August 31 to the last day of February.
+  const sixMonthsAgo = new Date(now);
+  sixMonthsAgo.setUTCMonth(now.getUTCMonth() - 5, 0);
+  sixMonthsAgo.setUTCDate(Math.min(now.getUTCDate(), sixMonthsAgo.getUTCDate()));
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
@@ -105,11 +109,13 @@ async function getPlatformAnalytics() {
   });
 
   // 3. Active Users
+  let activeUsersLastSixMonths = 0;
   let activeUsersMonthly = 0;
   let activeUsersWeekly = 0;
   users.forEach((u) => {
     if (u.last_active_at) {
       const activeDate = new Date(u.last_active_at);
+      if (activeDate >= sixMonthsAgo && activeDate <= now) activeUsersLastSixMonths++;
       if (activeDate >= thirtyDaysAgo) activeUsersMonthly++;
       if (activeDate >= sevenDaysAgo) activeUsersWeekly++;
     }
@@ -210,6 +216,7 @@ async function getPlatformAnalytics() {
     totalUsers: users.length,
     totalResources: resources.length,
     totalSubjects: subjects.length,
+    activeUsersLastSixMonths,
     monthlyActiveUsers: activeUsersMonthly || Math.min(users.length, Math.max(1, Math.round(users.length * 0.85))),
     weeklyActiveUsers: activeUsersWeekly || Math.min(users.length, Math.max(1, Math.round(users.length * 0.45))),
     usersByRole,
