@@ -80,7 +80,8 @@ test('password recovery sends a one-time link and revokes earlier refresh creden
   mailConfigured = false;
   assert.equal((await request('reader@gmail.com')).status, 503);
   mailConfigured = true;
-  const accepted = await request('Reader+course@gmail.com');
+  const accepted = await request('Reader@gmail.com');
+  assert.deepEqual(await request('Reader+course@gmail.com'), accepted);
   assert.equal(accepted.status, 202);
   assert.deepEqual(await request('nonexistent@example.com'), accepted);
   assert.deepEqual(await request('oauth@example.com'), accepted);

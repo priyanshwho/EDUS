@@ -68,7 +68,18 @@ function createPasswordResetHandlers({ sql, mail, clientUrl, production = false 
         select id from users
         where password_reset_token_hash = ${hash} and password_reset_expires_at > now()
       `;
-      if (!candidate) return res.status(400).json({ error: INVALID_LINK });
+      if (!candidate) {
+        const [pending] = await sql`select digest from signup_tokens where digest=${hash} and expires>now()`;
+        if (!pending) return res.status(400).json({error:INVALID_LINK});
+        const password = await bcrypt.hash(req.body.password,12);
+        const [created] = await sql`with proof as (
+          delete from signup_tokens where digest=${hash} and expires>now() returning email,username
+        ) insert into users(email,username,password_hash,role,email_verified_at)
+          select email,username,${password},'student',now() from proof
+          on conflict do nothing returning id`;
+        if (!created) return res.status(409).json({error:'Link used or username taken. Sign in or restart signup.'});
+        return res.json({message:'Email verified. Sign in with your new password.'});
+      }
 
       const passwordHash = await bcrypt.hash(req.body.password, 12);
       const [updated] = await sql`

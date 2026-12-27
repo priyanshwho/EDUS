@@ -1,0 +1,10 @@
+[Unit]
+Description=Install verified EduSphere backend release
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/edus-deploy
+TimeoutStartSec=8min
+UMask=0027

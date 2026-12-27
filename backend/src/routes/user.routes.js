@@ -235,7 +235,7 @@ router.patch('/:id/role', authenticate, requireAdmin, invalidateAllCache(), asyn
     const targetUser = await sql`select email from users where id = ${req.params.id}`;
     if (targetUser.length === 0) return res.status(404).json({ error: 'User not found' });
     
-    if (targetUser[0].email === process.env.ADMIN_EMAIL) {
+    if (targetUser[0].email.trim().toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase()) {
       return res.status(403).json({ error: 'Cannot modify super admin role' });
     }
 

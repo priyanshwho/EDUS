@@ -41,3 +41,9 @@ function sendPasswordChangedNotice(to) {
 }
 
 module.exports = { isPasswordResetMailConfigured, sendPasswordResetLink, sendPasswordChangedNotice };
+
+module.exports.sendVerification = (address, link) => transport.sendMail({
+  from: { name: 'EduSphere', address: sender }, to: {address},
+  subject: 'Verify your EduSphere email',
+  text: 'Complete signup on the password reset page by setting your own password within 30 minutes. Never share this link. If you did not request this, ignore this message.\n\n'+link,
+});

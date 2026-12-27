@@ -6,7 +6,7 @@ function accountEmail() {
     .trim()
     .notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Invalid email address')
-    .normalizeEmail();
+    .toLowerCase();
 }
 
 function accountPassword() {
