@@ -5,7 +5,7 @@ export const resourceService = {
   list: (filters = {}) => api.get('/resources', { params: filters }),
 
   /** Get a single resource by slug */
-  getBySlug: (slug) => api.get(`/resources/${slug}`),
+  getBySlug: (slug, params) => api.get(`/resources/${slug}`, { params }),
 
   /** Create a resource (professor/admin) */
   create: (data) => api.post('/resources', data),

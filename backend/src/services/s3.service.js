@@ -27,8 +27,11 @@ async function getPresignedUploadUrl(fileName, contentType) {
 /**
  * Generate a presigned GET URL for secure, time-limited file access.
  */
-async function getPresignedDownloadUrl(key) {
-  const command = new GetObjectCommand({ Bucket: BUCKET, Key: key });
+async function getPresignedDownloadUrl(key, download = false) {
+  const command = new GetObjectCommand({
+    Bucket: BUCKET, Key: key,
+    ResponseContentDisposition: download ? 'attachment' : undefined,
+  });
   return getSignedUrl(s3Client, command, { expiresIn: DOWNLOAD_EXPIRES });
 }
 

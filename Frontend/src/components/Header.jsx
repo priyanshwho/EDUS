@@ -20,6 +20,7 @@ import { navigation } from "../constants";
 import { disablePageScroll, enablePageScroll } from "scroll-lock";
 import MenuSvg from "../assets/svg/MenuSvg";
 import { useAuth } from "../context/AuthContext";
+import ActivityLinks from './ActivityLinks';
 import ProfileDropdown from "./ProfileDropdown";
 
 const Header = () => {
@@ -461,6 +462,8 @@ const Header = () => {
                                                 <p className="text-n-4 text-xs mt-2 truncate px-1">{displayEmail}</p>
                                             </div>
                                         </div>
+
+                                        {openNavigation && <ActivityLinks onClose={closeNavigation} />}
 
                                         {/* Action Links */}
                                         <div className="space-y-2">

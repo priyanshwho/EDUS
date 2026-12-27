@@ -1,3 +1,4 @@
+import { SaveButton } from '../components/ActivityLinks';
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { resourceService } from '../services/resource.service';
@@ -237,6 +238,7 @@ export default function ResourcePage() {
 
         {/* Action buttons */}
         <div className="flex flex-wrap items-center gap-3 mb-10">
+          <SaveButton resource={resource} label />
           {(resource.signedUrl || resource.external_link || resource.youtube_url) && (
             <a
               href={resource.signedUrl || resource.youtube_url || resource.external_link}

@@ -316,7 +316,10 @@ router.get('/saved', authenticate, cacheGet({
       join resources r on r.id = sr.resource_id
       left join subjects s on s.id = r.subject_id
       where sr.user_id = ${req.user.id}
-      order by sr.created_at desc
+      union all
+      select null, user_id, null, created_at, jsonb_build_object('id', slug, 'isStatic', true)
+      from saved_static_resources where user_id = ${req.user.id}
+      order by created_at desc
     `;
 
     return res.json({ saved });
