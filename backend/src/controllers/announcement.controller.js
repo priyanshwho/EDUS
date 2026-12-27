@@ -33,6 +33,33 @@ async function list(req, res, next) {
   } catch (err) { next(err); }
 }
 
+async function inbox(req, res, next) {
+  try {
+    const announcements = await sql`
+      select a.id, a.title, a.content, a.created_at, s.name_full as subject,
+             coalesce(nullif(u.name, ''), u.username) as author, u.role,
+             (ar.user_id is not null or a.posted_by is not distinct from ${req.user.id}) as is_read
+      from announcements a
+      left join subjects s on s.id = a.subject_id
+      left join users u on u.id = a.posted_by
+      left join announcement_reads ar on ar.announcement_id = a.id and ar.user_id = ${req.user.id}
+      order by a.created_at desc
+    `;
+    res.json({ announcements });
+  } catch (err) { next(err); }
+}
+
+async function markRead(req, res, next) {
+  try {
+    await sql`
+      insert into announcement_reads (user_id, announcement_id)
+      select ${req.user.id}, id from announcements where id = ${req.params.id}
+      on conflict do nothing
+    `;
+    res.json({ read: true });
+  } catch (err) { next(err); }
+}
+
 async function create(req, res, next) {
   try {
     const { subject_id, title, content } = req.body;
@@ -67,4 +94,4 @@ async function remove(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { list, create, remove };
+module.exports = { list, inbox, markRead, create, remove };

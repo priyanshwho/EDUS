@@ -1,3 +1,4 @@
+import ActivityLinks from './ActivityLinks';
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -136,7 +137,7 @@ const ProfileDropdown = ({
     : 'absolute right-0 top-[calc(100%+0.5rem)] w-72 bg-n-7 border border-n-6 rounded-2xl shadow-2xl z-50 overflow-hidden animate-dropdown';
 
   return (
-    <div className={wrapperClass}>
+    <div className={wrapperClass} style={{ maxHeight: "calc(100dvh - 6rem)", overflowY: "auto" }}>
 
       {/* ── User info header ─────────────────────────────────────── */}
       <div className="px-5 py-4 bg-n-8/60 border-b border-n-6">
@@ -215,6 +216,8 @@ const ProfileDropdown = ({
           {displayRole}
         </span>
       </div>
+
+      <ActivityLinks onClose={onClose} />
 
       {/* ── Dashboard Switcher (Admin: Admin/Prof/Student; Prof: Prof/Student) ── */}
       <div className="border-t border-n-6/50 py-1.5">

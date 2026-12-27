@@ -8,6 +8,7 @@
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "test": "node --test test/*.test.js",
+    "migrate:activity": "node scripts/migrate-activity.js",
     "migrate:study": "node scripts/migrate-study.js",
     "migrate:password-reset": "node scripts/migrate-password-reset.js",
     "validate": "node ../.github/scripts/validate-env.js",

@@ -91,6 +91,19 @@ create table if not exists saved_resources (
 
 create index if not exists idx_saved_resources_user_id on saved_resources(user_id);
 
+create table if not exists announcement_reads (
+  user_id uuid not null references users(id) on delete cascade,
+  announcement_id uuid not null references announcements(id) on delete cascade,
+  primary key (user_id, announcement_id)
+);
+
+create table if not exists saved_static_resources (
+  user_id uuid not null references users(id) on delete cascade,
+  slug text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, slug)
+);
+
 -- ── user_sessions (Telemetry) ──────────────────────────────────────────────
 create table if not exists user_sessions (
   id         uuid primary key default gen_random_uuid(),

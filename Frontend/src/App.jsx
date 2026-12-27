@@ -10,10 +10,12 @@ import MobileBottomBar from "./components/layout/MobileBottomBar";
 import PageTransition from "./components/PageTransition";
 
 // ── Auth & Dashboard ────────────────────────────────────────────────
-import { AuthProvider } from "./context/AuthContext";
+import { ActivityProvider } from "./context/ActivityContext";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
 // ── Lazy-loaded pages ────────────────────────────────────────────────
+const ActivityPage = lazy(() => import("./Pages/ActivityPage"));
 const LecturesPage = lazy(() => import("./Pages/Lectures_Page"));
 const AboutPage = lazy(() => import("./Pages/About_Page"));
 const ServicesPage = lazy(() => import("./Pages/Services_Page"));
@@ -59,6 +61,8 @@ const AnimatedRoutes = () => {
       <Routes location={location} key={location.key}>
         {/* ── Public ── */}
         <Route path="/" element={<PageTransition><Homepage /></PageTransition>} />
+        <Route path="/announcements" element={<PageTransition>{requireAuth(<ActivityPage />)}</PageTransition>} />
+        <Route path="/saved" element={<PageTransition>{requireAuth(<ActivityPage saved />)}</PageTransition>} />
         <Route path="/about" element={<PageTransition>{requireAuth(<AboutPage />)}</PageTransition>} />
         <Route path="/services" element={<PageTransition>{requireAuth(<ServicesPage />)}</PageTransition>} />
         <Route path="/contact" element={<PageTransition>{requireAuth(<Contact />)}</PageTransition>} />
@@ -129,6 +133,7 @@ const AnimatedRoutes = () => {
  * renders cleanly without nav/footer bleeding through.
  */
 const AppShell = () => {
+  const { user } = useAuth();
   const location = useLocation();
   const isAuthCallback = location.pathname === '/auth/callback';
   const isAiSession = location.pathname.startsWith('/ai/ai/') || 
@@ -138,7 +143,7 @@ const AppShell = () => {
   const hideChrome = isAuthCallback || isAiSession;
 
   return (
-    <>
+    <ActivityProvider key={user?.id} user={user}>
       {!isAuthCallback && <Header />}
       <main id="main-content" role="main" className={isAuthCallback ? 'overflow-x-hidden' : 'pt-[4.75rem] lg:pt-[5.25rem] overflow-x-hidden'}>
         <Suspense fallback={<div className="min-h-[60vh] flex items-center justify-center"><div className="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" /></div>}>
@@ -148,7 +153,7 @@ const AppShell = () => {
       {!hideChrome && <MobileBottomBar />}
       {!hideChrome && <Footer />}
       <ButtonGradient />
-    </>
+    </ActivityProvider>
   );
 };
 

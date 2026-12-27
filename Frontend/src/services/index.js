@@ -17,6 +17,8 @@ export const analyticsService = {
 };
 
 export const announcementService = {
+  inbox: () => api.get('/announcements/inbox'),
+  read: (id) => api.post(`/announcements/${id}/read`),
   list:   (subjectId) => api.get('/announcements', { params: subjectId ? { subject_id: subjectId } : {} }),
   create: (data)      => api.post('/announcements', data),
   remove: (id)        => api.delete(`/announcements/${id}`),

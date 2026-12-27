@@ -1,4 +1,4 @@
-const { pgTable, uuid, text, timestamp, integer, uniqueIndex, check } = require('drizzle-orm/pg-core');
+const { pgTable, uuid, text, timestamp, integer, primaryKey, uniqueIndex, check } = require('drizzle-orm/pg-core');
 const { sql } = require('drizzle-orm');
 
 const users = pgTable('users', {
@@ -65,6 +65,17 @@ const savedResources = pgTable('saved_resources', {
   userResourceUnique: uniqueIndex('saved_resources_user_resource_uq').on(table.userId, table.resourceId),
 }));
 
+const announcementReads = pgTable('announcement_reads', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  announcementId: uuid('announcement_id').notNull().references(() => announcements.id, { onDelete: 'cascade' }),
+}, t => [primaryKey({ columns: [t.userId, t.announcementId] })]);
+
+const savedStaticResources = pgTable('saved_static_resources', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  slug: text('slug').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.userId, t.slug] })]);
+
 const userSessions = pgTable('user_sessions', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
@@ -129,6 +140,8 @@ module.exports = {
   resources,
   announcements,
   savedResources,
+  announcementReads,
+  savedStaticResources,
   userSessions,
   resourceEvents,
   quizAttempts,

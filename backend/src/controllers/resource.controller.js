@@ -143,7 +143,7 @@ async function getBySlug(req, res, next) {
     // Return signed URL if S3 resource
     let signedUrl = null;
     if (data.aws_s3_key) {
-      signedUrl = await getPresignedDownloadUrl(data.aws_s3_key);
+      signedUrl = await getPresignedDownloadUrl(data.aws_s3_key, req.query.download === '1');
     }
 
     return res.json({ resource: { ...data, signedUrl } });
@@ -366,6 +366,15 @@ async function saveResource(req, res, next) {
   try {
     const { id } = req.params;
 
+    if (id.startsWith('static-')) {
+      if (!/^static-(gemini|lec)-[\w-]{1,120}$/.test(id)) {
+        return res.status(400).json({ error: 'Invalid resource' });
+      }
+      await sql`insert into saved_static_resources (user_id, slug) values (${req.user.id}, ${id})
+                on conflict do nothing`;
+      return res.status(201).json({ message: 'Resource saved' });
+    }
+
     try {
       await sql`
         insert into saved_resources (user_id, resource_id)
@@ -388,6 +397,11 @@ async function saveResource(req, res, next) {
 async function unsaveResource(req, res, next) {
   try {
     const { id } = req.params;
+
+    if (id.startsWith('static-')) {
+      await sql`delete from saved_static_resources where user_id = ${req.user.id} and slug = ${id}`;
+      return res.json({ message: 'Resource unsaved' });
+    }
 
     await sql`
       delete from saved_resources
