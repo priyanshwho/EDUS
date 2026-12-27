@@ -6,6 +6,7 @@ const {
   signRefreshToken,
   verifyAccessToken,
   verifyRefreshToken,
+  hasCurrentPasswordVersion,
   buildPayload,
 } = require('../auth/jwt.utils');
 
@@ -56,25 +57,27 @@ async function signup(req, res, next) {
     `;
     if (existing.length > 0) return res.status(409).json({ error: 'Email or username already in use' });
 
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    // Everyone signs up as student by default, except configured admin email.
-    const resolvedRole = email === ADMIN_EMAIL ? 'admin' : 'student';
-
-    const inserted = await sql`
-      insert into users (username, email, password_hash, role, last_active_at)
-      values (${username}, ${email}, ${passwordHash}, ${resolvedRole}, now())
-      returning *
-    `;
-    const user = inserted[0];
-    if (!user) return res.status(500).json({ error: 'Failed to create user' });
-
-    const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
-    setRefreshCookie(res, refreshToken);
-
-    return res.status(201).json({ accessToken, user: payload });
+    if (/[<>,;:"\\\s]/.test(email))
+      return res.status(403).json({error:'Email unavailable.'});
+    const crypto = require('node:crypto');
+    const token = crypto.randomBytes(32).toString('hex');
+    const digest = crypto.createHash('sha256').update(token).digest('hex');
+    await sql`delete from signup_tokens where expires <= now()`;
+    const rows = await sql`insert into signup_tokens(digest,email,username,expires)
+      select ${digest},${email},${username},now()+interval '30 minutes'
+      where not exists(select from signup_tokens where email=${email} and expires>now()+interval '28 minutes')
+      returning digest`;
+    if (rows.length) {
+      try {
+        const link = new URL('/auth/reset-password', process.env.CLIENT_URL);
+        link.hash = 'token='+token;
+        await require('../services/password-reset-mail').sendVerification(email,link.href);
+      } catch {
+        await sql`delete from signup_tokens where digest=${digest}`;
+        return res.status(503).json({error:'Unable to send verification. Try again later.'});
+      }
+    }
+    return res.status(403).json({error:'Check your email to verify your address and set your password within 30 minutes.'});
   } catch (err) {
     next(err);
   }
@@ -94,10 +97,12 @@ async function upgradeToProfessor(req, res, next) {
 
     const currentUser = await getUserById(req.user.id);
     if (!currentUser) return res.status(404).json({ error: 'User not found' });
+    if (!hasCurrentPasswordVersion(currentUser, req.user))
+      return res.status(401).json({ error: 'Session expired. Sign in again.' });
 
     if (currentUser.role === 'admin') {
       const payload = buildPayload(currentUser);
-      const accessToken = signAccessToken(payload);
+      const accessToken = signAccessToken(payload, currentUser.password_version);
       return res.json({ accessToken, user: payload, message: 'Admin role unchanged' });
     }
 
@@ -106,16 +111,16 @@ async function upgradeToProfessor(req, res, next) {
       const rows = await sql`
         update users
         set role = 'professor'
-        where id = ${currentUser.id}
+        where id = ${currentUser.id} and password_version = ${currentUser.password_version}
         returning *
       `;
       user = rows[0] || null;
-      if (!user) return res.status(500).json({ error: 'Failed to upgrade role' });
+      if (!user) return res.status(401).json({ error: 'Session expired. Sign in again.' });
     }
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload, message: 'Role upgraded to professor' });
@@ -158,13 +163,13 @@ async function login(req, res, next) {
     // Professors must complete PIN step before full token is issued
     if (user.role === 'professor') {
       // Issue a temporary "pin-pending" token
-      const pinToken = signAccessToken({ id: user.id, pin_pending: true });
+      const pinToken = signAccessToken({ id: user.id, pin_pending: true }, user.password_version);
       return res.json({ pin_required: true, pin_token: pinToken });
     }
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload });
@@ -199,12 +204,14 @@ async function verifyPin(req, res, next) {
 
     const user = await getUserById(decoded.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!hasCurrentPasswordVersion(user, decoded))
+      return res.status(401).json({ error: 'Invalid or expired PIN token' });
 
     await sql`update users set last_active_at = now() where id = ${user.id}`.catch(() => {});
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload });
@@ -228,11 +235,13 @@ async function refresh(req, res, next) {
 
     const user = await getUserById(decoded.id);
     if (!user) return res.status(401).json({ error: 'User not found' });
+    if (!hasCurrentPasswordVersion(user, decoded))
+      return res.status(401).json({ error: 'Invalid refresh token' });
 
     await sql`update users set last_active_at = now() where id = ${user.id}`.catch(() => {});
 
     const payload     = buildPayload(user);
-    const accessToken = signAccessToken(payload);
+    const accessToken = signAccessToken(payload, user.password_version);
     return res.json({ accessToken, user: payload });
   } catch (err) {
     next(err);
@@ -275,19 +284,21 @@ async function superadminSwitchRole(req, res, next) {
     if (!currentUser || currentUser.email !== ADMIN_EMAIL) {
       return res.status(403).json({ error: 'Only the super admin can use this route' });
     }
+    if (!hasCurrentPasswordVersion(currentUser, req.user))
+      return res.status(401).json({ error: 'Session expired. Sign in again.' });
 
-    const rows = await sql`
-      update users
-      set role = ${role}
-      where id = ${currentUser.id}
-      returning *
-    `;
+    const rows = await sql.begin(async tx => {
+      await tx`select set_config('edus.self_switch', ${currentUser.id}, true)`;
+      return tx`update users set role = ${role}
+        where id = ${currentUser.id} and password_version = ${currentUser.password_version}
+        returning *`;
+    });
     const user = rows[0] || null;
-    if (!user) return res.status(500).json({ error: 'Failed to switch role' });
+    if (!user) return res.status(401).json({ error: 'Session expired. Sign in again.' });
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload, message: `Role switched to ${role}` });
@@ -320,7 +331,9 @@ async function clerkSync(req, res, next) {
 
     // Fetch user details from Clerk to get email, name, etc.
     const clerkUser = await clerkClient.users.getUser(clerkUserId);
-    const email = clerkUser.emailAddresses?.[0]?.emailAddress;
+    const primary = clerkUser.emailAddresses?.find(a => a.id === clerkUser.primaryEmailAddressId);
+    if (primary?.verification?.status !== 'verified') return res.status(403).json({error:'Verify your primary email first.'});
+    const email = primary.emailAddress.trim().toLowerCase();
     if (!email) {
       return res.status(400).json({ error: 'Clerk user email not found' });
     }
@@ -360,8 +373,8 @@ async function clerkSync(req, res, next) {
 
       const role = email === ADMIN_EMAIL ? 'admin' : 'student';
       const rows = await sql`
-        insert into users (email, name, username, role, oauth_provider)
-        values (${email}, ${name}, ${candidate}, ${role}, 'google')
+        insert into users (email, name, username, role, oauth_provider, email_verified_at)
+        values (${email}, ${name}, ${candidate}, ${role}, 'google', now())
         returning *
       `;
       user = rows[0];
@@ -374,8 +387,8 @@ async function clerkSync(req, res, next) {
     await sql`update users set last_active_at = now() where id = ${user.id}`.catch(() => {});
 
     const payload      = buildPayload(user);
-    const accessToken  = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const accessToken  = signAccessToken(payload, user.password_version);
+    const refreshToken = signRefreshToken(payload, user.password_version);
     setRefreshCookie(res, refreshToken);
 
     return res.json({ accessToken, user: payload });

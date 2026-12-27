@@ -58,6 +58,7 @@ app.use('/api/study',         createStudyRouter());
 app.get('/health', (_req, res) => res.json({
   status: 'ok',
   service: 'EduSphere API',
+  revision: process.env.EDUS_REVISION,
   cache: isRedisEnabled() ? 'redis' : 'none',
 }));
 

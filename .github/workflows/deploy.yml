@@ -14,6 +14,9 @@ on:
       - '.github/scripts/**'
       - '.github/workflows/deploy.yml'
 
+permissions:
+  contents: read
+
 jobs:
   # ====================================================
   # CI: Verification & Quality Gate
@@ -28,7 +31,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
@@ -43,80 +46,63 @@ jobs:
           node ../.github/scripts/check-slug-format.js
           node ../.github/scripts/check-architecture-consistency.js
 
-  # ====================================================
-  # CD: Deploy to Host & Restart Systemd Service
-  # ====================================================
+          npm test
+
   deploy:
     name: Deploy to Production
     needs: verify
-    timeout-minutes: 15
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
     concurrency:
       group: edus-backend-production
       cancel-in-progress: false
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/Priyanshu') && github.event_name == 'push'
-    runs-on: ubuntu-latest
     steps:
-      - name: SSH and Update Service
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: priyanshu
-          SERVER_PORT: ${{ secrets.SERVER_PORT || 22 }}
-          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
-          DEPLOY_SHA: ${{ github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish verified revision for the VPS
+        shell: bash
         run: |
-          mkdir -p ~/.ssh
-          echo "$SERVER_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p "$SERVER_PORT" "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-
-          ssh -T -i ~/.ssh/deploy_key -p "$SERVER_PORT" -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new "$SERVER_USER@$SERVER_HOST" bash -se -- "$DEPLOY_SHA" << 'EOF'
-            set -euo pipefail
-            if [ "$(id -un)" != "priyanshu" ]; then
-              echo "Deployment must run as priyanshu" >&2
-              exit 1
-            fi
-
-            cd /home/priyanshu/EDUS
-            echo "Fetching verified commit $1..."
-            git fetch origin "$1"
-            git reset --hard "$1"
-
-            cd backend
-            # The installed service runs npm run dev and needs nodemon.
-            npm ci --include=dev
-            npm run migrate:activity
-
-            # Provisioning dependencies/secrets is separate; once enabled, deploy
-            # schema and both Python processes together with the API.
-            study_enabled=false
-            export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-            if systemctl --user is-enabled --quiet edus-study-embeddings.service && systemctl --user is-enabled --quiet edus-study-worker.service; then
-              study_enabled=true
-              npm run migrate:study
-              systemctl --user restart edus-study-embeddings.service edus-study-worker.service
-            fi
-
-            echo "Restarting edus-backend.service..."
-            sudo -n /usr/bin/systemctl restart edus-backend.service
-
-            echo "Waiting for the API to become healthy..."
-            for attempt in $(seq 1 30); do
-              if /usr/bin/systemctl is-active --quiet edus-backend.service && curl --fail --silent --show-error --max-time 2 http://127.0.0.1:5001/health; then
-                if [ "$study_enabled" = true ]; then
-                  if ! systemctl --user is-active --quiet edus-study-embeddings.service edus-study-worker.service || ! npm run study:check; then
-                    sleep 2
-                    continue
-                  fi
-                fi
-                echo
-                /usr/bin/systemctl --no-pager status edus-backend.service
-                echo "Deployment of $1 completed successfully."
-                exit 0
-              fi
-              sleep 2
-            done
-
-            /usr/bin/systemctl --no-pager status edus-backend.service || true
-            echo "API did not become healthy after restart" >&2
+          set -euo pipefail
+          latest=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          if [[ "$latest" != "$GITHUB_SHA" && "$(git rev-parse "$latest:backend")" != "$(git rev-parse HEAD:backend)" ]]; then
+            echo "::error::This run was superseded by a newer backend commit."
             exit 1
-          EOF
+          fi
+          ref=refs/heads/edus-release
+          previous=$(git ls-remote origin "$ref" | cut -f1)
+          if [[ -n "$previous" ]]; then
+            # The two publishing branches may have different frontend histories.
+            # Only advance from a backend snapshot included in this branch.
+            tree=$(git rev-parse "$previous:backend")
+            if ! git merge-base --is-ancestor "$previous" HEAD && [[ "$(git rev-parse HEAD:backend)" != "$tree" ]]; then
+              found=false
+              while read -r commit; do
+                if [[ "$(git rev-parse "$commit:backend")" == "$tree" ]]; then
+                  found=true
+                  break
+                fi
+              done < <(git rev-list HEAD -- backend)
+              if [[ "$found" != true ]]; then
+                echo "::error::Sync the current production backend before publishing from this branch."
+                exit 1
+              fi
+            fi
+          fi
+          git push --force-with-lease="$ref:$previous" origin "$GITHUB_SHA:$ref"
+
+      - name: Verify the running release
+        run: |
+          for attempt in {1..54}; do
+            if curl -fsS --max-time 5 "https://api.edusphere.live/health?release=$GITHUB_SHA&attempt=$attempt" |
+              jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .revision == $sha'; then
+              echo "Production is serving $GITHUB_SHA"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The VPS did not confirm the requested revision. Check edus-deploy.service."
+          exit 1

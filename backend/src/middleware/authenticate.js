@@ -18,7 +18,7 @@ function touchLastActive(userId) {
  * Authenticate request via Bearer JWT in Authorization header.
  * Attaches decoded payload to req.user.
  */
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer '))
     return res.status(401).json({ error: 'Authentication required' });
@@ -28,6 +28,9 @@ function authenticate(req, res, next) {
     const decoded = verifyAccessToken(token);
     if (decoded.pin_pending)
       return res.status(403).json({ error: 'Professor PIN verification required' });
+    const [current] = await sql`select role, password_version from users where id=${decoded.id}`;
+    if (!current || current.role !== decoded.role || current.password_version !== decoded.password_version)
+      return res.status(401).json({error:'Session changed. Sign in again.'});
     req.user = decoded;
     touchLastActive(decoded.id);
     next();

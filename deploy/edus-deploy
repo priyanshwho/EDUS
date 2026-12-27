@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Installed by an operator, never replaced by the checkout being deployed.
+set -euo pipefail
+umask 027
+export PATH=/opt/vps-runtimes/node26/bin:/usr/bin:/bin
+export GIT_TERMINAL_PROMPT=0
+base=/srv/edus
+repo=https://github.com/priyanshwho/EDUS.git
+ref=refs/heads/edus-release
+api=priyanshu-edus-api.service
+worker=priyanshu-edus-study-embeddings.service
+previous=$(readlink -f "$base/current")
+remote=$(git ls-remote "$repo" "$ref" refs/heads/main refs/heads/Priyanshu)
+sha=$(awk -v ref="$ref" '$2 == ref {print $1}' <<<"$remote")
+[[ -n "$sha" ]] || exit 0
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+target=$base/releases/auto-$sha
+[[ "$previous" != "$target" ]] || exit 0
+
+mirror=$base/source.git
+if [[ ! -d "$mirror" ]]; then git init --bare -q "$mirror"; fi
+git --git-dir="$mirror" fetch --quiet --no-tags "$repo" \
+  "+$ref:refs/remotes/origin/edus-release" \
+  +refs/heads/main:refs/remotes/origin/main +refs/heads/Priyanshu:refs/remotes/origin/Priyanshu
+gitrepo() { git --git-dir="$mirror" "$@"; }
+# Never deploy an unrelated ref, even if someone moves the release pointer.
+trusted=false
+while read -r head branch; do
+  [[ "$branch" != "$ref" ]] || continue
+  if gitrepo merge-base --is-ancestor "$sha" "$head" &&
+    [[ "$(gitrepo rev-parse "$sha:backend")" == "$(gitrepo rev-parse "$head:backend")" ]]; then
+    trusted=true
+    break
+  fi
+done <<<"$remote"
+[[ "$trusted" == true ]] || { echo "Revision is outside the publishing branches"; exit 1; }
+if gitrepo ls-tree -r "$sha:backend" | grep -E '^(120000|160000) '; then
+  echo "Unexpected symlink or submodule in backend"; exit 1
+fi
+
+stage=$(mktemp -d "$base/releases/.stage-XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+gitrepo archive "$sha:backend" | tar -xf - -C "$stage"
+chown -R ubuntu:ubuntu "$stage"
+chmod 750 "$stage"
+as_app() {
+  systemd-run --quiet --collect --wait --pipe -p User=ubuntu -p NoNewPrivileges=yes \
+    -p "WorkingDirectory=$stage" -p RuntimeMaxSec=240 --setenv="PATH=$PATH" "$@"
+}
+as_app /opt/vps-runtimes/node26/bin/npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+chown -R root:ubuntu "$stage"
+chmod -R g+rX,o-rwx "$stage"
+ln -s /etc/edus/app.env "$stage/.env"
+printf 'EDUS_REVISION=%s\n' "$sha" > "$stage/.revision"
+for migration in password-reset activity study; do
+  as_app -p EnvironmentFile=/etc/edus-pg/database.env -p EnvironmentFile=/etc/edus-pg/sessions.env \
+    /opt/vps-runtimes/node26/bin/node "scripts/migrate-$migration.js"
+done
+
+# Discard a superseded build before switching traffic.
+latest=$(git ls-remote "$repo" "$ref" | cut -f1)
+[[ "$latest" == "$sha" ]] || exit 0
+if [[ -d "$target" ]]; then rm -rf -- "$target"; fi
+mv -T "$stage" "$target"
+switch_release() {
+  ln -sfnT "$1" "$base/.next"
+  mv -Tf "$base/.next" "$base/current"
+}
+restart_worker=false
+if ! diff -qr --exclude=__pycache__ "$previous/study-worker" "$target/study-worker" >/dev/null; then
+  restart_worker=true
+fi
+activate() {
+  switch_release "$1" || return 1
+  if "$restart_worker"; then systemctl restart "$worker" || return 1; fi
+  systemctl restart "$api" || return 1
+  for attempt in {1..30}; do
+    if systemctl is-active --quiet "$worker" &&
+      curl -fsS --max-time 2 http://127.0.0.1:18083/health 2>/dev/null |
+      jq -e --arg sha "$2" '.status == "ok" and ($sha == "" or .revision == $sha)' >/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+if ! activate "$target" "$sha"; then
+  echo "Activation failed; restoring $previous"
+  activate "$previous" ""
+  exit 1
+fi
+echo "Activated $sha"
+# Retain the running release and two earlier automated builds.
+find "$base/releases" -maxdepth 1 -type d -name 'auto-*' -printf '%T@ %p\n' |
+  sort -nr | tail -n +4 | while read -r timestamp old; do
+    if [[ "$old" != "$target" && "$old" != "$previous" ]]; then rm -rf -- "$old"; fi
+  done

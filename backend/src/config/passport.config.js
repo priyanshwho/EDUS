@@ -40,8 +40,8 @@ async function createOAuthUser({ email, name, usernameSeed, provider }) {
   const role = email === ADMIN_EMAIL ? 'admin' : 'student';
 
   const rows = await sql`
-    insert into users (email, name, username, role, oauth_provider)
-    values (${email}, ${name}, ${username}, ${role}, ${provider})
+    insert into users (email, name, username, role, oauth_provider, email_verified_at)
+    values (${email}, ${name ?? null}, ${username}, ${role}, ${provider}, now())
     returning *
   `;
   return rows[0] || null;
@@ -67,7 +67,8 @@ passport.use(new GoogleStrategy(
   },
   async (_accessToken, _refreshToken, profile, done) => {
     try {
-      const email = profile.emails?.[0]?.value;
+      if (profile.emails?.[0]?.verified !== true) return done(null,false);
+      const email = profile.emails[0].value.toLowerCase();
       const name  = profile.displayName;
 
       if (!email) return done(new Error('Google account email is required'), null);
@@ -104,11 +105,15 @@ passport.use(new GitHubStrategy(
   },
   async (_accessToken, _refreshToken, profile, done) => {
     try {
-      const email    = profile.emails?.[0]?.value;
+      const response = await fetch('https://api.github.com/user/emails', {
+        headers:{Authorization:'Bearer '+_accessToken,'User-Agent':'EduSphere'},redirect:'error',signal:AbortSignal.timeout(8000)
+      });
+      if (!response.ok) return done(null,false);
+      const email = (await response.json()).find(e=>e.primary===true && e.verified===true)?.email?.toLowerCase();
       const name     = profile.displayName || profile.username;
       const username = profile.username;
 
-      if (!email) return done(new Error('GitHub account email is required'), null);
+      if (!email) return done(null,false);
 
       let user = await getUserByEmail(email);
 
