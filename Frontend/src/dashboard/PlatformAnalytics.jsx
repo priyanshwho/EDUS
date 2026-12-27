@@ -200,7 +200,7 @@ export default function PlatformAnalytics() {
   const totalResources = data.totalResources || 0;
   const totalSubjects = data.totalSubjects || 0;
   const monthlyActiveUsers = data.monthlyActiveUsers || Math.round(totalUsers * 0.85) || 0;
-  const weeklyActiveUsers = data.weeklyActiveUsers || Math.round(totalUsers * 0.45) || 0;
+  const activeUsersLastSixMonths = data.activeUsersLastSixMonths;
 
   const authProviders = data.authProviders || { google: 0, email: 0, github: 0 };
   const googleSignins = authProviders.google || 0;
@@ -324,23 +324,20 @@ export default function PlatformAnalytics() {
           </div>
         </div>
 
-        {/* Card 2: Monthly Active Users */}
+        {/* Card 2: Active Users (Last 6 Months) */}
         <div className="p-5 rounded-2xl bg-gradient-to-b from-n-7/90 to-n-8/90 border border-n-6/80 shadow-lg relative overflow-hidden group hover:border-purple-500/40 transition-all duration-300">
           <div className="absolute top-0 right-0 w-28 h-28 bg-purple-500/5 rounded-full blur-2xl group-hover:bg-purple-500/10 transition-colors pointer-events-none" />
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-n-4 uppercase tracking-wider">Monthly Active (MAU)</span>
+            <span className="text-xs font-semibold text-n-4 uppercase tracking-wider">Active Users (Last 6 Months)</span>
             <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 shadow-sm">
               <Activity size={18} />
             </div>
           </div>
-          <p className="text-3xl font-extrabold text-white tracking-tight">{monthlyActiveUsers.toLocaleString()}</p>
+          <p className="text-3xl font-extrabold text-white tracking-tight">{activeUsersLastSixMonths?.toLocaleString() ?? '—'}</p>
           <div className="flex items-center gap-2 mt-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Active in last 30d
-            </span>
-            <span className="text-[11px] text-n-4">
-              ({weeklyActiveUsers} weekly)
+              Each user counted once
             </span>
           </div>
         </div>
